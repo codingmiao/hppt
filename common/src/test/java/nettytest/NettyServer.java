@@ -28,14 +28,15 @@ public class NettyServer {
                         @Override
                         protected void initChannel(SocketChannel ch) {
                             int len = 2;
+                            int maxFrameLength = (int) (Math.pow(256, len) - 1);
                             ChannelPipeline pipeline = ch.pipeline();
-                            pipeline.addLast(new LengthFieldBasedFrameDecoder(65535, 0, len, 0, len));
+                            pipeline.addLast(new LengthFieldBasedFrameDecoder(maxFrameLength, 0, len, 0, len));
                             pipeline.addLast(new LengthFieldPrepender(len));
                             pipeline.addLast(new MessageHandler());
                         }
                     });
 
-            serverBootstrap.bind(8888).sync().channel().closeFuture().sync();
+            serverBootstrap.bind(20871).sync().channel().closeFuture().sync();
         } finally {
             bossGroup.shutdownGracefully();
             workerGroup.shutdownGracefully();

@@ -54,7 +54,7 @@ public class PostClientSessionService extends ClientSessionService {
                     {
                         List<byte[]> bytesList = new LinkedList<>();
                         if (log.isDebugEnabled()) {
-                            log.info("sleep {}", sleepTime);
+                            log.debug("sleep {}", sleepTime);
                         } else if (sleepTime > 5000) {
                             log.info("sleep {}", sleepTime);
                         }
