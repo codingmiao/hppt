@@ -19,9 +19,9 @@ public class ErrorServlet extends HttpServlet {
 
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse response) throws IOException {
-        try (PrintWriter write = response.getWriter()){
+        try (PrintWriter write = response.getWriter()) {
             write.write("error " + response.getStatus());
-            response.setHeader("Server","hppt");
+            response.setHeader("Server", "hppt");
         }
     }
 

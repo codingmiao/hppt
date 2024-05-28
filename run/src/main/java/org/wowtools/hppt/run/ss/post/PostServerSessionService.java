@@ -29,12 +29,17 @@ import java.util.Map;
 @Slf4j
 public class PostServerSessionService extends ServerSessionService<PostCtx> {
 
+    private Server server;
 
     public PostServerSessionService(SsConfig ssConfig) throws Exception {
         super(ssConfig);
 
+    }
+
+    @Override
+    public void init(SsConfig ssConfig) throws Exception {
         log.info("*********");
-        Server server = new Server(ssConfig.port);
+        server = new Server(ssConfig.port);
         ServletContextHandler context = new ServletContextHandler(server, "/");
         context.addServlet(new ServletHolder(new MyServlet()), "/talk");
         context.addServlet(new ServletHolder(new ErrorServlet()), "/err");
@@ -63,6 +68,11 @@ public class PostServerSessionService extends ServerSessionService<PostCtx> {
     @Override
     protected void closeCtx(PostCtx ctx) {
         ctxMap.remove(ctx.cookie);
+    }
+
+    @Override
+    public void doClose() throws Exception {
+        server.stop();
     }
 
     private final class MyServlet extends HttpServlet {

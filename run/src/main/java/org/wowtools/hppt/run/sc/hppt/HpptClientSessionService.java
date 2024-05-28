@@ -2,7 +2,6 @@ package org.wowtools.hppt.run.sc.hppt;
 
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
@@ -13,8 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.wowtools.hppt.common.util.BytesUtil;
 import org.wowtools.hppt.run.sc.common.ClientSessionService;
 import org.wowtools.hppt.run.sc.pojo.ScConfig;
-
-import java.nio.charset.StandardCharsets;
 
 /**
  * @author liuyu
@@ -41,8 +38,11 @@ public class HpptClientSessionService extends ClientSessionService {
                     .handler(new ChannelInitializer<SocketChannel>() {
                         @Override
                         protected void initChannel(SocketChannel ch) {
-                            int len = 2;
+                            int len = config.hppt.lengthFieldLength;
                             int maxFrameLength = (int) (Math.pow(256, len) - 1);
+                            if (maxFrameLength <= 0) {
+                                maxFrameLength = Integer.MAX_VALUE;
+                            }
                             ChannelPipeline pipeline = ch.pipeline();
                             pipeline.addLast(new LengthFieldBasedFrameDecoder(maxFrameLength, 0, len, 0, len));
                             pipeline.addLast(new LengthFieldPrepender(len));
@@ -51,7 +51,7 @@ public class HpptClientSessionService extends ClientSessionService {
                     });
 
             bootstrap.connect(config.hppt.host, config.hppt.port).sync();
-        } catch (Exception e){
+        } catch (Exception e) {
             group.shutdownGracefully();
             throw e;
         }
@@ -85,11 +85,13 @@ public class HpptClientSessionService extends ClientSessionService {
         @Override
         public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception {
             super.exceptionCaught(ctx, cause);
-            super.exceptionCaught(ctx, cause);
-            ctx.close();
-            group.shutdownGracefully();
             exit();
         }
     }
 
+    @Override
+    protected void doClose() throws Exception {
+        _ctx.close();
+        group.shutdownGracefully();
+    }
 }
