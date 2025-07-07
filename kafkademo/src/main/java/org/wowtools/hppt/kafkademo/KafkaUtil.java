@@ -24,7 +24,7 @@ import java.util.Properties;
  */
 @Slf4j
 public class KafkaUtil {
-    private static final Config config;
+    public static final Config config;
 
     static {
         try {
@@ -35,11 +35,6 @@ public class KafkaUtil {
         }
     }
 
-
-    //客户端发数据的topic
-    public static final String ClientSendTopic = "client-send";
-    //服务端发数据的topic
-    public static final String ServerSendTopic = "server-send";
 
 
     //基本的kafka连接配置

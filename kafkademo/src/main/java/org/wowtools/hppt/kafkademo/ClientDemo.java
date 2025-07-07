@@ -21,7 +21,7 @@ public class ClientDemo extends ClientSessionService {
     @Override
     public void connectToServer(ScConfig config, Cb cb) throws Exception {
         //初始化时构造好向kafka生产和消费数据的工具
-        sendToServer = KafkaUtil.buildProducer(KafkaUtil.ClientSendTopic);
+        sendToServer = KafkaUtil.buildProducer(KafkaUtil.config.clientSendTopic);
 
         clientConsumer = (bytes) -> {
             //消费到客户端的数据，调用receiveServerBytes方法来接收
@@ -31,7 +31,7 @@ public class ClientDemo extends ClientSessionService {
                 throw new RuntimeException(e);
             }
         };
-        KafkaUtil.buildConsumer("client", KafkaUtil.ServerSendTopic, clientConsumer);
+        KafkaUtil.buildConsumer("client", KafkaUtil.config.serverSendTopic, clientConsumer);
         cb.end(null);//调用end方法，通知框架连接完成
     }
 

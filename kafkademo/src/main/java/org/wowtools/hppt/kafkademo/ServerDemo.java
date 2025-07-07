@@ -30,13 +30,13 @@ public class ServerDemo extends ServerSessionService<KafkaCtx> {
     @Override
     protected void init(SsConfig ssConfig) throws Exception {
         //初始化时构造好向kafka生产和消费数据的工具
-        sendToClient = KafkaUtil.buildProducer(KafkaUtil.ServerSendTopic);
+        sendToClient = KafkaUtil.buildProducer(KafkaUtil.config.serverSendTopic);
 
         clientConsumer = (bytes) -> {
             //消费到客户端的数据，调用receiveClientBytes方法来接收
             receiveClientBytes(singleCtx, bytes);
         };
-        KafkaUtil.buildConsumer("server", KafkaUtil.ClientSendTopic, clientConsumer);
+        KafkaUtil.buildConsumer("server", KafkaUtil.config.clientSendTopic, clientConsumer);
     }
 
     @Override
