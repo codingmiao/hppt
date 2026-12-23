@@ -25,10 +25,12 @@
 
 package org.java_websocket.client;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -96,6 +98,16 @@ public abstract class WebSocketClient extends AbstractWebSocket implements Runna
     private SocketFactory socketFactory = null;
 
     /**
+     * The SSLSocketFactory used when upgrading a wss connection to TLS.
+     * <p>
+     * Kept separate from {@link #socketFactory} on purpose: socketFactory is consumed by
+     * prepareSocket(), where a non-null value diverts the plain (ws://) connect path into
+     * socketFactory.createSocket() as well. Reusing it here would silently change ws://
+     * behaviour for callers that only want to supply client certificates for wss.
+     */
+    private SSLSocketFactory sslSocketFactory = null;
+
+    /**
      * The used OutputStream
      */
     private OutputStream ostream;
@@ -104,6 +116,11 @@ public abstract class WebSocketClient extends AbstractWebSocket implements Runna
      * The used proxy, if any
      */
     private Proxy proxy = Proxy.NO_PROXY;
+
+    /**
+     * Local hppt patch: Proxy-Authorization header value for HTTP proxy tunnels
+     */
+    private String proxyAuthorization;
 
     /**
      * The thread to write outgoing message
@@ -596,12 +613,88 @@ public abstract class WebSocketClient extends AbstractWebSocket implements Runna
         }
     }
 
+    /**
+     * Sends an HTTP CONNECT request to the proxy and waits for the tunnel to be established.
+     * Local hppt patch: the vendored upstream code only ever supported SOCKS proxies.
+     */
+    private void openHttpProxyTunnel() throws IOException {
+        String target = uri.getHost() + ":" + getPort();
+        StringBuilder request = new StringBuilder();
+        request.append("CONNECT ").append(target).append(" HTTP/1.1\r\n");
+        request.append("Host: ").append(target).append("\r\n");
+        if (proxyAuthorization != null && !proxyAuthorization.isEmpty()) {
+            request.append("Proxy-Authorization: ").append(proxyAuthorization).append("\r\n");
+        }
+        request.append("\r\n");
+        OutputStream os = socket.getOutputStream();
+        os.write(request.toString().getBytes(StandardCharsets.US_ASCII));
+        os.flush();
+        readProxyTunnelResponse();
+    }
+
+    /**
+     * Reads the proxy's response up to and including the terminating blank line, and
+     * verifies the tunnel was granted. Any leftover bytes would corrupt the websocket
+     * handshake, so only the header block is consumed.
+     */
+    private void readProxyTunnelResponse() throws IOException {
+        InputStream is = socket.getInputStream();
+        // connectTimeout of 0 means "no timeout" (infinite); fall back to a bounded wait
+        // here because a proxy that accepts the TCP connection but never replies is a
+        // distinct and very likely failure mode.
+        int timeout = connectTimeout > 0 ? connectTimeout : 30000;
+        long deadline = System.currentTimeMillis() + timeout;
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream(256);
+        int tail = 0;
+        while (true) {
+            if (System.currentTimeMillis() > deadline) {
+                throw new IOException("等待HTTP代理CONNECT响应超时，超时=" + timeout + "ms");
+            }
+            int b = is.read();
+            if (b < 0) {
+                throw new IOException("HTTP代理在返回CONNECT响应前关闭了连接");
+            }
+            buffer.write(b);
+            // track the last 4 bytes looking for the blank line separator
+            tail = (tail << 8) | (b & 0xFF);
+            if ((tail & 0xFFFFFFFFL) == 0x0D0A0D0AL) {
+                break;
+            }
+            if (buffer.size() > 65536) {
+                throw new IOException("HTTP代理CONNECT响应头过大，可能不是合法的代理");
+            }
+        }
+        String response = new String(buffer.toByteArray(), StandardCharsets.ISO_8859_1);
+        String statusLine = response.substring(0, Math.min(response.indexOf("\r\n") < 0
+                ? response.length() : response.indexOf("\r\n"), response.length()));
+        if (!statusLine.startsWith("HTTP/")) {
+            throw new IOException("代理返回了非HTTP响应，proxy配置是否正确? 首行: " + statusLine);
+        }
+        String[] parts = statusLine.split(" ", 3);
+        int code = parts.length > 1 ? parseInt(parts[1]) : -1;
+        if (code != 200) {
+            String hint = code == 407 ? "（代理需要认证，请检查username/password配置）" : "";
+            throw new IOException("HTTP代理拒绝建立隧道: " + statusLine + hint);
+        }
+    }
+
+    private static int parseInt(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     private void upgradeSocketToSSL()
             throws NoSuchAlgorithmException, KeyManagementException, IOException {
         SSLSocketFactory factory;
-        // Prioritise the provided socketfactory
+        // Prioritise an ssl socketfactory explicitly set for the TLS upgrade
+        // (client certificates), then the provided socketfactory
         // Helps when using web debuggers like Fiddler Classic
-        if (socketFactory instanceof SSLSocketFactory) {
+        if (null != sslSocketFactory) {
+            factory = sslSocketFactory;
+        } else if (socketFactory instanceof SSLSocketFactory) {
             factory = (SSLSocketFactory) socketFactory;
         } else {
             factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
@@ -612,7 +705,18 @@ public abstract class WebSocketClient extends AbstractWebSocket implements Runna
     private boolean prepareSocket() throws IOException {
         boolean upgradeSocketToSSLSocket = false;
         // Prioritise a proxy over a socket factory and apply the socketfactory later
-        if (proxy != Proxy.NO_PROXY) {
+        if (proxy != Proxy.NO_PROXY && proxy.type() == Proxy.Type.HTTP) {
+            // A plain java.net.Socket does NOT implement HTTP CONNECT: passing an HTTP
+            // Proxy to its constructor makes the JDK connect straight to the target and
+            // silently ignore the proxy. So build the tunnel by hand here. After a
+            // successful CONNECT the socket is already connected, which also makes
+            // run() skip its own connect() call.
+            socket = new Socket();
+            socket.connect(proxy.address(), connectTimeout);
+            openHttpProxyTunnel();
+            upgradeSocketToSSLSocket = true;
+        } else if (proxy != Proxy.NO_PROXY) {
+            // SOCKS: the JDK performs the socks handshake itself
             socket = new Socket(proxy);
             upgradeSocketToSSLSocket = true;
         } else if (socketFactory != null) {
@@ -926,6 +1030,17 @@ public abstract class WebSocketClient extends AbstractWebSocket implements Runna
     }
 
     /**
+     * Local hppt patch: sets the value of the Proxy-Authorization header sent with the
+     * CONNECT request when tunneling through an HTTP proxy. Ignored for SOCKS proxies,
+     * which perform their own authentication handshake.
+     *
+     * @param value the full header value, e.g. "Basic dXNlcjpwYXNz", or null for no auth
+     */
+    public void setProxyAuthorization(String value) {
+        this.proxyAuthorization = value;
+    }
+
+    /**
      * Accepts bound and unbound sockets.<br> This method must be called before <code>connect</code>.
      * If the given socket is not yet bound it will be bound to the uri specified in the constructor.
      *
@@ -948,6 +1063,16 @@ public abstract class WebSocketClient extends AbstractWebSocket implements Runna
      */
     public void setSocketFactory(SocketFactory socketFactory) {
         this.socketFactory = socketFactory;
+    }
+
+    /**
+     * Accepts an SSLSocketFactory used only for the TLS upgrade of a wss connection.<br>
+     * This method must be called before <code>connect</code>.
+     *
+     * @param sslSocketFactory the factory carrying the client key material, or null for the default
+     */
+    public void setSslSocketFactory(SSLSocketFactory sslSocketFactory) {
+        this.sslSocketFactory = sslSocketFactory;
     }
 
     @Override

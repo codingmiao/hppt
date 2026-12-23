@@ -73,12 +73,9 @@ public class ServerTalker {
         switch (type) {
             case Constant.SsCommands.CreateSession -> {
                 String[] params = command.substring(1).split(Constant.sessionIdJoinFlag);
-                int sessionId = serverSessionManager.createServerSession(client, params[0], Integer.parseInt(params[1]), timeoutMillis);
-                client.addCommand(String.valueOf(Constant.ScCommands.InitSession) + sessionId + Constant.sessionIdJoinFlag + params[2]);
-                if (null == serverSessionManager.getServerSessionBySessionId(sessionId)) {
-                    //获取sessionId为空，说明刚才serverSessionManager.createServerSession失败了，所以接着发一条关闭命令给客户端
-                    client.addCommand(String.valueOf(Constant.ScCommands.CloseSession) + sessionId);
-                }
+                int initFlag = Integer.parseInt(params[2]);
+                //connect在虚拟线程中异步执行，避免死/慢目标阻塞接收线程影响其它session的建立
+                serverSessionManager.createServerSession(client, params[0], Integer.parseInt(params[1]), timeoutMillis, initFlag);
             }
             case Constant.SsCommands.CloseSession -> {
                 if (null == serverSessionMap) {

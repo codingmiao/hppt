@@ -211,6 +211,8 @@ You can now SSH into your home desktop from work via `111.222.33.44:10022`.
 
 See the [full configuration guide](_doc/config.md).
 
+The `post` and `websocket` transports also support a few optional transport-security settings: dialling through an HTTP or SOCKS5 proxy (`proxy`), presenting a client certificate for mutual TLS (`clientCert`), and pinning which server certificates are trusted (`serverTrust`). All three belong on the dialling side (`sc`) only. See the [configuration guide](_doc/config.md) for the fields, and [_doc/tls.md](_doc/tls.md) (Chinese) for generating the certificate files and troubleshooting.
+
 ## Management API
 
 The `ss` server can optionally expose a RESTful management API for health checks, active client/session inspection, restarting the current business service, and stopping the process. It is disabled by default. Enable it in `ss.yml` when needed:

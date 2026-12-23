@@ -41,6 +41,17 @@ public class PostClientSessionService extends ClientSessionService {
     @Override
     public void connectToServer(ScConfig config, Cb cb) {
         ensureInitialized();
+        if (null != config.post.proxy) {
+            config.post.proxy.validate();
+        }
+        if (null != config.post.clientCert) {
+            //提前校验证书文件，避免等到第一次请求发出时才失败
+            config.post.clientCert.validate();
+        }
+        if (null != config.post.serverTrust) {
+            //同上，信任库配错要在启动时就报出来
+            config.post.serverTrust.validate();
+        }
         connectionCb = cb;
         startSendThread();
         startReplyThread();
@@ -67,7 +78,7 @@ public class PostClientSessionService extends ClientSessionService {
                     String sendUrl = currentSendUrl();
                     if (log.isDebugEnabled()) {
                         long t = System.currentTimeMillis();
-                        try (Response r = HttpUtil.doPost(sendUrl, sendBytes)) {
+                        try (Response r = HttpUtil.doPost(config.post.proxy, config.post.clientCert, config.post.serverTrust, sendUrl, sendBytes)) {
                             assertSuccessResponse(r, "post send");
                             assert r.body() != null;
                             byte[] rBytes = r.body().bytes();
@@ -79,7 +90,7 @@ public class PostClientSessionService extends ClientSessionService {
                             }
                         }
                     } else {
-                        try (Response r = HttpUtil.doPost(sendUrl, sendBytes)) {
+                        try (Response r = HttpUtil.doPost(config.post.proxy, config.post.clientCert, config.post.serverTrust, sendUrl, sendBytes)) {
                             assertSuccessResponse(r, "post send");
                             assert r.body() != null;
                             byte[] rBytes = r.body().bytes();
@@ -111,7 +122,7 @@ public class PostClientSessionService extends ClientSessionService {
                 try {
                     byte[] responseBytes;
                     String replyUrl = currentReplyUrl();
-                    try (Response response = HttpUtil.doPost(replyUrl, null)) {
+                    try (Response response = HttpUtil.doPost(config.post.proxy, config.post.clientCert, config.post.serverTrust, replyUrl, null)) {
                         assertSuccessResponse(response, "post reply");
                         ResponseBody body = response.body();
                         responseBytes = null == body ? null : body.bytes();

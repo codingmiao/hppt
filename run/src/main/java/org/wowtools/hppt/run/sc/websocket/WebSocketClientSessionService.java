@@ -4,10 +4,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.framing.PingFrame;
 import org.java_websocket.handshake.ServerHandshake;
+import org.wowtools.hppt.common.util.ClientCertConfig;
 import org.wowtools.hppt.common.util.IoThreadUtil;
+import org.wowtools.hppt.common.util.ProxyConfig;
 import org.wowtools.hppt.common.util.ReconnectBackoff;
+import org.wowtools.hppt.common.util.ServerTrustConfig;
+import org.wowtools.hppt.common.util.SslContextUtil;
 import org.wowtools.hppt.run.sc.common.ClientSessionService;
 import org.wowtools.hppt.run.sc.pojo.ScConfig;
+
+import javax.net.ssl.SSLSocketFactory;
 
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -31,6 +37,34 @@ public class WebSocketClientSessionService extends ClientSessionService {
     @Override
     public void connectToServer(ScConfig config, Cb cb) throws Exception {
         String url = config.websocket.serverUrl + "/s";
+        ProxyConfig proxy = config.websocket.proxy;
+        if (null != proxy) {
+            proxy.validate();
+        }
+        ClientCertConfig clientCert = config.websocket.clientCert;
+        if (null != clientCert) {
+            clientCert.validate();
+        }
+        ServerTrustConfig serverTrust = config.websocket.serverTrust;
+        if (null != serverTrust) {
+            serverTrust.validate();
+        }
+        //两者都没配时保持null，让TLS升级走原来的 SSLSocketFactory.getDefault() 路径，
+        //不引入任何行为差异。配了任一项才在重连循环外解析一次：既是快速失败
+        //（配置错了不要每次重连都刷一遍同样的异常），也避免每次重连都重新读盘解析PEM
+        boolean needCustomSsl = (null != clientCert && clientCert.enabled())
+                || (null != serverTrust && serverTrust.enabled());
+        SSLSocketFactory sslSocketFactory = needCustomSsl
+                ? SslContextUtil.sslSocketFactory(clientCert, serverTrust)
+                : null;
+        if (null != sslSocketFactory) {
+            if (null != clientCert && clientCert.enabled()) {
+                log.info("websocket 启用客户端证书 {}", clientCert);
+            }
+            if (null != serverTrust && serverTrust.enabled()) {
+                log.info("websocket 启用服务端信任库 {}", serverTrust);
+            }
+        }
         ReconnectBackoff backoff = new ReconnectBackoff(config.transportReconnectBaseDelayMillis,
                 config.transportReconnectMaxDelayMillis, config.transportReconnectJitterMillis);
         IoThreadUtil.startIoThread(() -> {
@@ -75,6 +109,20 @@ public class WebSocketClientSessionService extends ClientSessionService {
                     }
                 };
                 currentClient.setConnectionLostTimeout(0);
+                if (null != sslSocketFactory) {
+                    //必须在connectBlocking之前设置。只影响wss的TLS升级，不动ws的socket路径
+                    //日志已经在循环外打过了，这里不要再打，否则每断一次刷一遍
+                    currentClient.setSslSocketFactory(sslSocketFactory);
+                }
+                if (null != proxy && proxy.enabled()) {
+                    //必须在connectBlocking之前设置
+                    currentClient.setProxy(proxy.toProxy());
+                    String auth = proxy.basicAuthHeaderValue();
+                    if (null != auth) {
+                        currentClient.setProxyAuthorization(auth);
+                    }
+                    log.info("websocket 启用代理 {}", proxy);
+                }
                 try {
                     if (!currentClient.connectBlocking()) {
                         disconnectReason[0] = "ws connectBlocking false";

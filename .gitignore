@@ -46,8 +46,35 @@ dependency-reduced-pom.xml
 
 /_localtest/src/
 
-.codex
-
-.claude/
-
 _localtest/
+
+### AI 编码工具的本地状态 ###
+# 这些目录里是各工具的会话记录、本地权限白名单等，含机器与账号相关信息，不应入库。
+# 注意：.gitignore 只对"未被跟踪"的文件生效。若某个文件在加入本规则之前就已经被 git
+# 跟踪，规则对它无效，需要先 git rm --cached <file> 把它从索引里摘掉。
+# 刻意不带结尾斜杠：这些名字在不同机器上可能是目录也可能是空文件，
+# 带斜杠的规则只匹配目录，会漏掉后者。
+.claude
+.codex
+.cursor
+.continue/
+.aider*
+.windsurf/
+.gemini/
+.amazonq/
+.cline/
+.roo/
+
+### 证书与私钥 ###
+# hppt 的 clientCert / serverTrust 配置指向的都是外部文件，仓库本身不需要存放任何
+# 密钥材料。这里兜一道底，避免把真实证书误提交进来。
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pkcs8

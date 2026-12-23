@@ -1,7 +1,10 @@
 package org.wowtools.hppt.run.sc.pojo;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import org.wowtools.hppt.common.util.ClientCertConfig;
 import org.wowtools.hppt.common.util.CommonConfig;
+import org.wowtools.hppt.common.util.ProxyConfig;
+import org.wowtools.hppt.common.util.ServerTrustConfig;
 
 import java.util.ArrayList;
 
@@ -58,6 +61,24 @@ public class ScConfig extends CommonConfig {
          */
         public long sendSleepTime = 5;
 
+        /**
+         * 网络代理，可选。不配置或host留空则直连。
+         * 只有sc侧（拨出方）需要配置，ss侧是http服务端，配了无效。
+         */
+        public ProxyConfig proxy;
+
+        /**
+         * 客户端证书，可选，用于双向TLS。只有sc侧需要配置。
+         * 仅在serverUrl为https时生效。
+         */
+        public ClientCertConfig clientCert;
+
+        /**
+         * 服务端证书信任配置，可选。服务端证书由私有CA签发时配置。
+         * 不配置则沿用既有行为（post侧信任所有）。
+         */
+        public ServerTrustConfig serverTrust;
+
     }
 
     public static final class WebSocketConfig {
@@ -65,6 +86,24 @@ public class ScConfig extends CommonConfig {
          * 服务端http地址，可以填nginx转发过的地址，但注意加允许ws转发的配置
          */
         public String serverUrl;
+
+        /**
+         * 网络代理，可选。不配置或host留空则直连。
+         * 只有sc侧（拨出方）需要配置。HTTP代理和SOCKS5代理均支持。
+         */
+        public ProxyConfig proxy;
+
+        /**
+         * 客户端证书，可选，用于双向TLS。只有sc侧需要配置。
+         * 仅在serverUrl为wss时生效。
+         */
+        public ClientCertConfig clientCert;
+
+        /**
+         * 服务端证书信任配置，可选。服务端证书由私有CA签发（不在JDK cacerts里）时配置。
+         * 不配置则沿用JDK默认信任库。
+         */
+        public ServerTrustConfig serverTrust;
 
         /**
          * 发送websocket ping的周期(毫秒)，定期发送一个ping心跳信号以防止ws闲置断开，小于等于0则不执行心跳ping，默认3000

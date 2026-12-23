@@ -69,22 +69,30 @@ public class ServerSessionManager implements AutoCloseable {
     }
 
     //新建一个session并返回sessionId
-    public int createServerSession(LoginClientService.Client client, String host, int port, long timeoutMillis) {
+    //注意：这里只同步分配sessionId，真正的Socket连接放到虚拟线程里异步建立，避免连死/慢目标时阻塞接收线程
+    public int createServerSession(LoginClientService.Client client, String host, int port, long timeoutMillis, int initFlag) {
         int sessionId = sessionIdBuilder.addAndGet(1);
-        Map<Integer, ServerSession> clientSessions = clientIdServerSessionMap.computeIfAbsent(client.clientId, (id) -> new ConcurrentHashMap<>());
-
-        try {
-            Socket socket = new Socket();
-            socket.connect(new InetSocketAddress(host, port), (int) timeoutMillis);
-            socket.setTcpNoDelay(true);
-            log.info("new ServerSession {} {}:{} from {}", sessionId, host, port, client.clientId);
-            ServerSession serverSession = new ServerSession(sessionTimeout, sessionId, client, lifecycle, socket);
-            serverSessionMap.put(sessionId, serverSession);
-            clientSessions.put(sessionId, serverSession);
-            lifecycle.created(serverSession);
-        } catch (Exception e) {
-            log.warn("连接目标端口异常 sessionId {} {}:{}", sessionId, host, port, e);
-        }
+        Thread.startVirtualThread(() -> {
+            boolean connected = false;
+            try {
+                Socket socket = new Socket();
+                socket.connect(new InetSocketAddress(host, port), (int) timeoutMillis);
+                socket.setTcpNoDelay(true);
+                log.info("new ServerSession {} {}:{} from {}", sessionId, host, port, client.clientId);
+                ServerSession serverSession = new ServerSession(sessionTimeout, sessionId, client, lifecycle, socket);
+                serverSessionMap.put(sessionId, serverSession);
+                clientIdServerSessionMap.computeIfAbsent(client.clientId, (id) -> new ConcurrentHashMap<>()).put(sessionId, serverSession);
+                lifecycle.created(serverSession);
+                connected = true;
+            } catch (Exception e) {
+                log.warn("连接目标端口异常 sessionId {} {}:{}", sessionId, host, port, e);
+            }
+            //无论成败都先回InitSession以触发客户端的SessionIdCallBack；连接失败时再跟一条CloseSession让客户端立即关闭
+            client.addCommand(String.valueOf(Constant.ScCommands.InitSession) + sessionId + Constant.sessionIdJoinFlag + initFlag);
+            if (!connected) {
+                client.addCommand(String.valueOf(Constant.ScCommands.CloseSession) + sessionId);
+            }
+        });
         return sessionId;
     }
 
