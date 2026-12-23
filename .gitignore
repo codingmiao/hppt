@@ -46,8 +46,34 @@ dependency-reduced-pom.xml
 
 /_localtest/src/
 
+### AI 编码工具的本地状态 ###
+# 这些目录里是各工具的会话记录、本地权限白名单等，含机器与账号相关信息，不应入库。
+# 注意：.gitignore 只对"未被跟踪"的文件生效。若某个文件在加入本规则之前就已经被 git
+# 跟踪，规则对它无效，需要先 git rm --cached <file> 把它从索引里摘掉。
+# 刻意不带结尾斜杠：这些名字在不同机器上可能是目录也可能是空文件，
+# 带斜杠的规则只匹配目录，会漏掉后者。
+.claude
 .codex
+.cursor
+.continue/
+.aider*
+.windsurf/
+.gemini/
+.amazonq/
+.cline/
+.roo/
 
-.claude/
+### 证书与私钥 ###
+# 证书与私钥通过配置里的路径引用，仓库本身不存放任何密钥材料。
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pkcs8
 
 _localtest/
